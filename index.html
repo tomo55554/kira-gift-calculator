@@ -120,7 +120,37 @@
   <main class="wrap">
     <section class="intro" aria-label="使い方">
       <p><strong>使い方はかんたん、3ステップ。</strong></p>
-      <p>① 目標値を入力　② ギフトの所持数を入力　③「組み合わせを計算」をタップ</p>
+      <p>① 画像から読み取る　② 目標値とギフトの所持数を確認　③「組み合わせを計算」をタップ</p>
+    </section>
+
+    <section class="panel" aria-label="画像からギフトを読み取る">
+      <details open>
+        <summary>画像からギフトを読み取る</summary>
+        <div class="advanced">
+          <p class="hint">スクリーンショットやギフト一覧の写真を選ぶと、最初にギフト名と所持数を読み取ります。読み取り結果は必ず確認して反映してください。</p>
+          <label class="file-label">画像を選んで読み取る
+            <input id="imageFile" type="file" accept="image/*">
+          </label>
+          <button id="clearImage" class="danger" type="button" disabled>画像を破棄</button>
+          <div id="ocrStatus" class="status" role="status"></div>
+          <div id="heatmapWrap" hidden>
+            <div class="actions">
+              <span id="yellowRatio" class="hint">黄色の検出率: 0.0%</span>
+              <button id="heatmapToggle" type="button">強調表示を切り替え</button>
+            </div>
+            <canvas id="heatmap" aria-label="黄色い部分のヒートマップ"></canvas>
+          </div>
+          <label>テキストまたはギフトJSON
+            <textarea id="bulk" placeholder="桃色ハート, 5, 1&#10;星の灯り, 25, x5, 13&#10;JSON配列も読み込めます"></textarea>
+          </label>
+          <div class="actions">
+            <button id="importText" type="button">テキストを反映</button>
+            <button id="importJson" type="button">JSONを読み込む</button>
+            <button id="exportJson" type="button">ギフトJSONをコピー</button>
+          </div>
+          <div class="hint">テキスト形式: ギフト名, 基礎値, 所持数（×5のギフトは「x5」も記入）</div>
+        </div>
+      </details>
     </section>
 
     <section class="panel" aria-labelledby="calcHeading">
@@ -154,35 +184,6 @@
       </details>
     </section>
 
-    <section class="panel">
-      <details>
-        <summary>まとめて入力・画像読み取り（必要な場合）</summary>
-        <div class="advanced">
-          <p class="hint">通常は上のギフト一覧だけで使えます。画像読み取りは誤認識があるため、内容を確認してから反映してください。</p>
-          <label class="file-label">画像を選んで読み取る
-            <input id="imageFile" type="file" accept="image/*">
-          </label>
-          <button id="clearImage" class="danger" type="button" disabled>画像を破棄</button>
-          <div id="ocrStatus" class="status" role="status"></div>
-          <div id="heatmapWrap" hidden>
-            <div class="actions">
-              <span id="yellowRatio" class="hint">黄色の検出率: 0.0%</span>
-              <button id="heatmapToggle" type="button">強調表示を切り替え</button>
-            </div>
-            <canvas id="heatmap" aria-label="黄色い部分のヒートマップ"></canvas>
-          </div>
-          <label>テキストまたはギフトJSON
-            <textarea id="bulk" placeholder="桃色ハート, 5, 1&#10;星の灯り, 25, x5, 13&#10;JSON配列も読み込めます"></textarea>
-          </label>
-          <div class="actions">
-            <button id="importText" type="button">テキストを反映</button>
-            <button id="importJson" type="button">JSONを読み込む</button>
-            <button id="exportJson" type="button">ギフトJSONをコピー</button>
-          </div>
-          <div class="hint">テキスト形式: ギフト名, 基礎値, 所持数（×5のギフトは「x5」も記入）</div>
-        </div>
-      </details>
-    </section>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   </main>
   <footer class="wrap">入力内容はこの端末のブラウザー内に保存されます。</footer>
