@@ -199,6 +199,21 @@
       { name: "月の湧水", base: 500, mult5: false, max: 4 },
       { name: "ウサギ風船", base: 1000, mult5: false, max: 1 },
     ];
+    const GIFT_CATALOG = [
+      { name: "紙ヒコーキ", base: 5 },
+      { name: "ハレハレ坊主", base: 8 },
+      { name: "フィンちゃん", base: 10 },
+      { name: "桃色ハート", base: 1 },
+      { name: "薔薇の薔薇", base: 5 },
+      { name: "夜空の小瓶", base: 8 },
+      { name: "愛の花", base: 50 },
+      { name: "宝冠結晶", base: 158 },
+      { name: "満月結晶", base: 50 },
+      { name: "星の瓶", base: 38 },
+      { name: "星の灯り", base: 5 },
+      { name: "王冠カップ", base: 1 },
+      { name: "星灯り", base: 5 },
+    ];
     let items = SAMPLE.map(item => ({ ...item }));
     let lastResult = null;
     let heatmapHighlightOnly = false;
@@ -439,6 +454,111 @@
       try { await navigator.clipboard.writeText(JSON.stringify(items, null, 2)); notify("ギフト一覧JSONをコピーしました"); }
       catch { $("bulk").value = JSON.stringify(items, null, 2); $("bulk").focus(); $("bulk").select(); notify("JSONを表示しました。選択してコピーしてください"); }
     });
+    function normalizeOcrText(text) {
+      return String(text || "")
+        .replace(/[^\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}A-Za-z0-9]/gu, "")
+        .replace(/灯り/g, "灯り")
+        .replace(/燈/g, "灯")
+        .trim();
+    }
+    function editDistance(a, b) {
+      const dp = Array.from({ length: b.length + 1 }, (_, i) => i);
+      for (let i = 1; i <= a.length; i++) {
+        let previous = dp[0];
+        dp[0] = i;
+        for (let j = 1; j <= b.length; j++) {
+          const saved = dp[j];
+          dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
+          previous = saved;
+        }
+      }
+      return dp[b.length];
+    }
+    function matchCatalog(text) {
+      const normalized = normalizeOcrText(text);
+      if (!normalized) return null;
+      let best = null;
+      for (const gift of GIFT_CATALOG) {
+        const name = normalizeOcrText(gift.name);
+        if (normalized.includes(name) || name.includes(normalized)) {
+          const score = normalized === name ? 0 : Math.abs(normalized.length - name.length) / Math.max(normalized.length, name.length);
+          if (!best || score < best.score) best = { gift, score };
+          continue;
+        }
+        const distance = editDistance(normalized, name);
+        const score = distance / Math.max(normalized.length, name.length);
+        if (!best || score < best.score) best = { gift, score };
+      }
+      return best && best.score <= 0.48 ? best.gift : null;
+    }
+    function makeOcrCanvas(bitmap, sx, sy, sw, sh, threshold = 155) {
+      const scale = 3;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(300, Math.round(sw * scale));
+      canvas.height = Math.max(90, Math.round(sh * scale));
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+      const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      for (let i = 0; i < image.data.length; i += 4) {
+        const r = image.data[i], g = image.data[i + 1], b = image.data[i + 2];
+        const luminance = r * 0.299 + g * 0.587 + b * 0.114;
+        const value = luminance > threshold ? 0 : 255;
+        image.data[i] = value;
+        image.data[i + 1] = value;
+        image.data[i + 2] = value;
+        image.data[i + 3] = 255;
+      }
+      ctx.putImageData(image, 0, 0);
+      return canvas;
+    }
+    async function recognizeGiftGrid(file) {
+      const bitmap = await createImageBitmap(file);
+      const catalogRows = [];
+      const columns = 4;
+      const rows = 4;
+      const gridTop = Math.round(bitmap.height * 0.27);
+      const gridBottom = Math.round(bitmap.height * 0.91);
+      const cardWidth = bitmap.width / columns;
+      const cardHeight = (gridBottom - gridTop) / rows;
+      for (let row = 0; row < rows; row++) {
+        for (let column = 0; column < columns; column++) {
+          const cardX = Math.round(column * cardWidth);
+          const cardY = Math.round(gridTop + row * cardHeight);
+          const nameCanvas = makeOcrCanvas(
+            bitmap,
+            cardX + cardWidth * 0.03,
+            cardY + cardHeight * 0.48,
+            cardWidth * 0.94,
+            cardHeight * 0.28,
+            145
+          );
+          const countCanvas = makeOcrCanvas(
+            bitmap,
+            cardX + cardWidth * 0.66,
+            cardY + cardHeight * 0.02,
+            cardWidth * 0.29,
+            cardHeight * 0.24,
+            175
+          );
+          const nameResult = await Tesseract.recognize(nameCanvas, "jpn+eng", {
+            tessedit_pageseg_mode: "7"
+          });
+          const countResult = await Tesseract.recognize(countCanvas, "eng", {
+            tessedit_pageseg_mode: "7",
+            tessedit_char_whitelist: "0123456789xX"
+          });
+          const gift = matchCatalog(nameResult.data.text);
+          const countText = String(countResult.data.text || "").replace(/[０-９]/g, char => String(char.charCodeAt(0) - 0xfee0));
+          const countMatch = countText.match(/([0-9]{1,3})/);
+          if (gift && countMatch) catalogRows.push({ ...gift, max: Number(countMatch[1]) });
+          $("ocrStatus").textContent = `カード読み取り中: ${row * columns + column + 1}/${rows * columns}`;
+        }
+      }
+      bitmap.close();
+      return catalogRows;
+    }
     $("imageFile").addEventListener("change", async event => {
       const file = event.target.files?.[0];
       if (!file) return;
@@ -448,9 +568,15 @@
       try { await drawHeatmap(file); }
       catch (error) { $("ocrStatus").textContent = `ヒートマップを表示できませんでした: ${error.message}`; }
       try {
-        const result = await Tesseract.recognize(file, "jpn+eng");
-        $("bulk").value = result.data.text.trim();
-        $("ocrStatus").textContent = "読み取り完了。内容を確認して「テキストを反映」を押してください。";
+        const recognized = await recognizeGiftGrid(file);
+        if (recognized.length) {
+          $("bulk").value = recognized.map(gift => `${gift.name}, ${gift.base}, ${gift.max}`).join("\n");
+          $("ocrStatus").textContent = `${recognized.length}件をカードから読み取りました。内容を確認して「テキストを反映」を押してください。`;
+        } else {
+          const result = await Tesseract.recognize(file, "jpn+eng", { tessedit_pageseg_mode: "6" });
+          $("bulk").value = result.data.text.trim();
+          $("ocrStatus").textContent = "カードを判別できなかったため、全画面で読み取りました。内容を確認してください。";
+        }
       } catch (error) {
         $("ocrStatus").textContent = `読み取りに失敗しました: ${error.message || "通信状況を確認してください"}`;
       }
