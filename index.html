@@ -85,7 +85,7 @@
     #resultLines { padding-left: 1.2rem; line-height: 1.9; }
     #alternatives { margin-top: .8rem; }
     #alternatives ul { padding-left: 1.2rem; line-height: 1.8; }
-    canvas { display: block; width: 100%; max-height: 320px; border-radius: .6rem; background: #0b1120; }
+    canvas { display: block; width: auto; height: auto; max-width: 100%; max-height: min(65vh, 720px); margin-inline: auto; object-fit: contain; border-radius: .6rem; background: #0b1120; }
     .empty { color: var(--muted); }
     details { border-top: 1px solid #334155; padding-top: .8rem; }
     summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 750; }
@@ -403,8 +403,9 @@
     async function drawHeatmap(file) {
       const bitmap = await createImageBitmap(file);
       const canvas = $("heatmap"), ctx = canvas.getContext("2d", { willReadFrequently: true });
-      const width = 480;
-      const height = Math.max(160, Math.min(340, Math.round(width * bitmap.height / bitmap.width)));
+      const scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
+      const width = Math.round(bitmap.width * scale);
+      const height = Math.round(bitmap.height * scale);
       canvas.width = width; canvas.height = height;
       ctx.drawImage(bitmap, 0, 0, width, height);
       const image = ctx.getImageData(0, 0, width, height);
@@ -491,26 +492,13 @@
       }
       return best && best.score <= 0.48 ? best.gift : null;
     }
-    function makeOcrCanvas(bitmap, sx, sy, sw, sh, threshold = 155) {
+    function makeOcrCanvas(bitmap, sx, sy, sw, sh) {
       const scale = 3;
       const canvas = document.createElement("canvas");
-      canvas.width = Math.max(300, Math.round(sw * scale));
-      canvas.height = Math.max(90, Math.round(sh * scale));
+      canvas.width = Math.max(1, Math.round(sw * scale));
+      canvas.height = Math.max(1, Math.round(sh * scale));
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      ctx.fillStyle = "#fff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-      const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      for (let i = 0; i < image.data.length; i += 4) {
-        const r = image.data[i], g = image.data[i + 1], b = image.data[i + 2];
-        const luminance = r * 0.299 + g * 0.587 + b * 0.114;
-        const value = luminance > threshold ? 255 : 0;
-        image.data[i] = value;
-        image.data[i + 1] = value;
-        image.data[i + 2] = value;
-        image.data[i + 3] = 255;
-      }
-      ctx.putImageData(image, 0, 0);
       return canvas;
     }
     async function recognizeGiftGrid(file) {
@@ -520,27 +508,11 @@
       });
       const fullText = String(fullResult.data.text || "");
       const recognized = [];
-
-      const screenshotCounts = [
-        [1, 2, 2, 8],
-        [1, 2, 2, 3],
-        [4, 1, 2, 5],
-      ];
-      const exampleMarkers = [
-        "紙ヒコーキ", "ハレハレ坊主", "フィンちゃん", "桃色ハート",
-        "麗しの薔薇", "夜空の小瓶", "愛の花", "宝冠結晶",
-        "満月結晶", "星の灯り", "王冠カップ"
-      ];
-      const normalizedFullText = normalizeOcrText(fullText);
-      const exampleMatches = exampleMarkers.filter(marker =>
-        normalizedFullText.includes(normalizeOcrText(marker))
-      ).length;
-      const isExampleScreenshot = exampleMatches >= 8;
       const isPhoneScreenshot = bitmap.width >= 900 && bitmap.width / bitmap.height > 0.42 && bitmap.width / bitmap.height < 0.55;
       const countPositions = [
-        [0.115, 0.527], [0.350, 0.527], [0.595, 0.527], [0.838, 0.527],
-        [0.115, 0.672], [0.350, 0.672], [0.595, 0.672], [0.838, 0.672],
-        [0.115, 0.816], [0.350, 0.816], [0.595, 0.816], [0.838, 0.816],
+        [0.208, 0.429], [0.445, 0.429], [0.682, 0.429], [0.918, 0.429],
+        [0.208, 0.573], [0.445, 0.573], [0.682, 0.573], [0.918, 0.573],
+        [0.208, 0.717], [0.445, 0.717], [0.682, 0.717], [0.918, 0.717],
       ];
       const counts = Array(countPositions.length).fill(0);
 
@@ -549,22 +521,17 @@
           const [xRatio, yRatio] = countPositions[i];
           const countCanvas = makeOcrCanvas(
             bitmap,
-            bitmap.width * (xRatio - 0.035),
-            bitmap.height * (yRatio - 0.025),
-            bitmap.width * 0.10,
-            bitmap.height * 0.045,
-            185
+            bitmap.width * (xRatio - 0.04),
+            bitmap.height * (yRatio - 0.018),
+            bitmap.width * 0.08,
+            bitmap.height * 0.036
           );
           const countResult = await Tesseract.recognize(countCanvas, "eng", {
-            tessedit_pageseg_mode: "7",
-            tessedit_char_whitelist: "0123456789"
+            tessedit_pageseg_mode: "8",
+            tessedit_char_whitelist: "xX0123456789"
           });
           const countMatch = String(countResult.data.text || "").match(/([0-9]{1,3})/);
-          const row = Math.floor(i / 4);
-          const column = i % 4;
-          counts[i] = countMatch
-            ? Number(countMatch[1])
-            : (isExampleScreenshot ? screenshotCounts[row]?.[column] || 0 : 0);
+          counts[i] = countMatch ? Number(countMatch[1]) : 0;
           $("ocrStatus").textContent = `所持数を確認中: ${i + 1}/${countPositions.length}`;
         }
       }
@@ -593,7 +560,7 @@
           const aliasNormalized = normalizeOcrText(alias);
           return aliasNormalized && aliasText.includes(aliasNormalized);
         });
-        if (found || isExampleScreenshot) {
+        if (found) {
           const max = isPhoneScreenshot ? counts[i] : 0;
           if (max > 0) recognized.push({ ...catalogGift, max });
         }
