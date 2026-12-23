@@ -162,6 +162,7 @@
           <label class="file-label">画像を選んで読み取る
             <input id="imageFile" type="file" accept="image/*">
           </label>
+          <button id="clearImage" class="danger" type="button" disabled>画像を破棄</button>
           <div id="ocrStatus" class="status" role="status"></div>
           <div id="heatmapWrap" hidden>
             <div class="actions">
@@ -440,6 +441,7 @@
     $("imageFile").addEventListener("change", async event => {
       const file = event.target.files?.[0];
       if (!file) return;
+      $("clearImage").disabled = false;
       if (!window.Tesseract) { $("ocrStatus").textContent = "画像読み取りライブラリを読み込めません。テキスト入力をご利用ください。"; return; }
       $("ocrStatus").textContent = "画像を読み取り中です。初回は少し時間がかかります。";
       try { await drawHeatmap(file); }
@@ -451,6 +453,15 @@
       } catch (error) {
         $("ocrStatus").textContent = `読み取りに失敗しました: ${error.message || "通信状況を確認してください"}`;
       }
+    });
+    $("clearImage").addEventListener("click", () => {
+      $("imageFile").value = "";
+      $("heatmap").width = 1;
+      $("heatmap").height = 1;
+      $("heatmapWrap").hidden = true;
+      $("yellowRatio").textContent = "黄色の検出率: 0.0%";
+      $("ocrStatus").textContent = "画像を破棄しました。読み取り済みテキストはそのまま残しています。";
+      $("clearImage").disabled = true;
     });
     try {
       const saved = JSON.parse(localStorage.getItem(KEY) || "null");
