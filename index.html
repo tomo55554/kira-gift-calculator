@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111827">
+  <meta name="description" content="スマートフォンで簡単に使えるキラ値ギフト組み合わせ計算ツール">
+  <title>キラ値ギフト計算</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans JP", sans-serif;
+      background: #0b1120;
+      color: #f8fafc;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      --panel: #151f32;
+      --line: #334155;
+      --muted: #a7b3c5;
+      --gold: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; padding-bottom: env(safe-area-inset-bottom); }
+    button, input, textarea { font: inherit; }
+    button {
+      min-height: 44px;
+      padding: .65rem .9rem;
+      border: 1px solid var(--line);
+      border-radius: .8rem;
+      background: #202c41;
+      color: #f8fafc;
+      font-weight: 700;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button:hover { border-color: #fbbf2480; }
+    button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible {
+      outline: 3px solid #fbbf24;
+      outline-offset: 2px;
+    }
+    button.primary { border-color: var(--gold); background: var(--gold); color: #1c1917; }
+    button.danger { color: #fecaca; }
+    input, textarea {
+      width: 100%;
+      min-height: 44px;
+      border: 1px solid var(--line);
+      border-radius: .7rem;
+      background: #0b1120;
+      color: #fff;
+      padding: .65rem .75rem;
+    }
+    input[type="checkbox"] { width: 1.25rem; min-height: 1.25rem; accent-color: var(--gold); }
+    header { border-bottom: 1px solid #253149; background: #0b1120; }
+    .wrap { width: min(100% - 1.25rem, 760px); margin-inline: auto; }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: 1rem 0; }
+    h1 { margin: 0; font-size: clamp(1.05rem, 4vw, 1.4rem); }
+    h2 { margin: 0; font-size: 1.1rem; }
+    p { line-height: 1.65; }
+    .subtle, .hint { color: var(--muted); font-size: .88rem; }
+    main { display: grid; gap: 1rem; padding-block: 1rem 2rem; }
+    .panel { padding: 1rem; border: 1px solid #27344a; border-radius: 1rem; background: var(--panel); }
+    .intro { padding: .9rem 1rem; border-left: 4px solid var(--gold); border-radius: .5rem; background: #fbbf2410; }
+    .intro p { margin: .25rem 0; }
+    .target-row { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: .75rem; }
+    label { display: grid; gap: .4rem; font-size: .9rem; font-weight: 650; }
+    .target-row button { min-width: 10rem; }
+    .items { display: grid; gap: .7rem; margin-top: .8rem; }
+    .gift {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(5.5rem, .45fr) auto;
+      align-items: end;
+      gap: .55rem;
+      padding: .75rem;
+      border: 1px solid #2b3a51;
+      border-radius: .8rem;
+      background: #0e1728;
+    }
+    .gift-name { grid-column: 1 / -1; }
+    .gift-extra { display: flex; align-items: center; gap: .45rem; min-height: 44px; color: var(--muted); font-size: .82rem; }
+    .remove { min-width: 44px; padding-inline: .5rem; color: #fecaca; }
+    .actions { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: .8rem; }
+    .result { margin-top: .75rem; padding: 1rem; border: 1px solid #40516d; border-radius: .8rem; background: #0b1120; }
+    .result-title { color: var(--gold); font-weight: 800; font-size: 1.15rem; }
+    #resultLines { padding-left: 1.2rem; line-height: 1.9; }
+    .empty { color: var(--muted); }
+    details { border-top: 1px solid #334155; padding-top: .8rem; }
+    summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 750; }
+    .advanced { display: grid; gap: .75rem; padding-top: .65rem; }
+    textarea { min-height: 115px; resize: vertical; font-size: .88rem; }
+    .file-label { display: inline-flex; align-items: center; }
+    .file-label input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+    .status { min-height: 1.5rem; color: #bfdbfe; font-size: .88rem; }
+    .toast { position: fixed; inset: auto 1rem calc(1rem + env(safe-area-inset-bottom)); z-index: 5; margin: auto; width: fit-content; max-width: calc(100% - 2rem); padding: .75rem 1rem; border: 1px solid #64748b; border-radius: .8rem; background: #111827; box-shadow: 0 10px 30px #0008; }
+    .toast[hidden] { display: none; }
+    footer { padding: 0 0 1.5rem; text-align: center; color: var(--muted); font-size: .8rem; }
+    @media (max-width: 430px) {
+      .top { align-items: flex-start; }
+      .top > button { padding-inline: .6rem; font-size: .82rem; }
+      .target-row { grid-template-columns: 1fr; }
+      .target-row button { width: 100%; }
+      .panel { padding: .85rem; }
+      .gift { grid-template-columns: minmax(0, 1fr) minmax(4.5rem, .4fr) auto; gap: .4rem; padding: .6rem; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <div>
+        <h1>✨ キラ値ギフト計算</h1>
+        <div class="subtle">目標にぴったりの組み合わせを探します</div>
+      </div>
+      <button id="shareBtn" type="button">このツールを共有</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="intro" aria-label="使い方">
+      <p><strong>使い方はかんたん、3ステップ。</strong></p>
+      <p>① 目標値を入力　② ギフトの所持数を入力　③「組み合わせを計算」をタップ</p>
+    </section>
+
+    <section class="panel" aria-labelledby="calcHeading">
+      <h2 id="calcHeading">目標値とギフト</h2>
+      <p class="hint">持っているギフトの数を入力してください。使わないギフトは「0」でOKです。</p>
+      <div class="target-row">
+        <label>目標値（pt）
+          <input id="target" type="number" inputmode="numeric" min="1" step="1" value="3000">
+        </label>
+        <button id="calculate" class="primary" type="button">組み合わせを計算</button>
+      </div>
+      <div id="items" class="items" aria-label="ギフト一覧"></div>
+      <div class="actions">
+        <button id="add" type="button">＋ ギフトを追加</button>
+        <button id="reset" type="button">サンプルに戻す</button>
+      </div>
+    </section>
+
+    <section class="panel" aria-live="polite">
+      <h2>計算結果</h2>
+      <div id="result" class="result">
+        <div id="resultTitle" class="result-title">計算してください</div>
+        <div id="resultBody" class="empty">ぴったりの組み合わせと使用数をここに表示します。</div>
+      </div>
+      <div class="actions">
+        <button id="copyResult" type="button">結果をコピー・共有</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <details>
+        <summary>まとめて入力・画像読み取り（必要な場合）</summary>
+        <div class="advanced">
+          <p class="hint">通常は上のギフト一覧だけで使えます。画像読み取りは誤認識があるため、内容を確認してから反映してください。</p>
+          <label class="file-label">画像を選んで読み取る
+            <input id="imageFile" type="file" accept="image/*">
+          </label>
+          <div id="ocrStatus" class="status" role="status"></div>
+          <label>テキストまたはギフトJSON
+            <textarea id="bulk" placeholder="桃色ハート, 5, 1&#10;星の灯り, 25, x5, 13&#10;JSON配列も読み込めます"></textarea>
+          </label>
+          <div class="actions">
+            <button id="importText" type="button">テキストを反映</button>
+            <button id="importJson" type="button">JSONを読み込む</button>
+            <button id="exportJson" type="button">ギフトJSONをコピー</button>
+          </div>
+          <div class="hint">テキスト形式: ギフト名, 基礎値, 所持数（×5のギフトは「x5」も記入）</div>
+        </div>
+      </details>
+    </section>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </main>
+  <footer class="wrap">入力内容はこの端末のブラウザー内に保存されます。</footer>
+  <script>
+    "use strict";
+    const KEY = "kira_calc_simple_v1";
+    const SAMPLE = [
+      { name: "桃色ハート", base: 5, mult5: false, max: 1 },
+      { name: "王冠カップ", base: 5, mult5: false, max: 21 },
+      { name: "星の灯り", base: 25, mult5: false, max: 13 },
+      { name: "満月結晶", base: 250, mult5: false, max: 1 },
+      { name: "時間結晶", base: 250, mult5: false, max: 1 },
+      { name: "月の湧水", base: 500, mult5: false, max: 4 },
+      { name: "ウサギ風船", base: 1000, mult5: false, max: 1 },
+    ];
+    let items = SAMPLE.map(item => ({ ...item }));
+    let lastResult = null;
+    let toastTimer;
+    const $ = id => document.getElementById(id);
+    const num = (value, min = 0) => Math.max(min, Math.floor(Number(value) || 0));
+    const effective = item => num(item.base, 1) * (item.mult5 ? 5 : 1);
+    const notify = message => {
+      $("toast").textContent = message;
+      $("toast").hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { $("toast").hidden = true; }, 2400);
+    };
+    function save() {
+      try { localStorage.setItem(KEY, JSON.stringify({ target: $("target").value, items })); }
+      catch { notify("このブラウザーでは自動保存できませんでした"); }
+    }
+    function cleanItem(item) {
+      return {
+        name: String(item.name ?? "ギフト"),
+        base: num(item.base, 1),
+        mult5: Boolean(item.mult5),
+        max: num(item.max),
+      };
+    }
+    function render(used = []) {
+      const list = $("items");
+      list.replaceChildren();
+      items.forEach((item, index) => {
+        const card = document.createElement("div");
+        card.className = "gift";
+        const name = document.createElement("label");
+        name.className = "gift-name";
+        name.append("ギフト名");
+        const nameInput = document.createElement("input");
+        nameInput.value = item.name;
+        nameInput.setAttribute("aria-label", `${item.name} ギフト名`);
+        nameInput.addEventListener("change", () => { item.name = nameInput.value.trim() || "ギフト"; save(); render(lastResult?.used || []); });
+        name.append(nameInput);
+        const countLabel = document.createElement("label");
+        countLabel.append("所持数");
+        const count = document.createElement("input");
+        count.type = "number"; count.inputMode = "numeric"; count.min = "0"; count.step = "1"; count.value = item.max;
+        count.setAttribute("aria-label", `${item.name} 所持数`);
+        count.addEventListener("change", () => { item.max = num(count.value); calculate(); });
+        countLabel.append(count);
+        const remove = document.createElement("button");
+        remove.className = "remove"; remove.type = "button"; remove.textContent = "削除"; remove.setAttribute("aria-label", `${item.name}を削除`);
+        remove.addEventListener("click", () => { items.splice(index, 1); calculate(); });
+        const valueLabel = document.createElement("label");
+        valueLabel.append("基礎値");
+        const base = document.createElement("input");
+        base.type = "number"; base.inputMode = "numeric"; base.min = "1"; base.step = "1"; base.value = item.base;
+        base.setAttribute("aria-label", `${item.name} 基礎値`);
+        base.addEventListener("change", () => { item.base = num(base.value, 1); calculate(); });
+        valueLabel.append(base);
+        const mult = document.createElement("label");
+        mult.className = "gift-extra";
+        const check = document.createElement("input"); check.type = "checkbox"; check.checked = item.mult5;
+        check.setAttribute("aria-label", `${item.name}を5倍にする`);
+        check.addEventListener("change", () => { item.mult5 = check.checked; calculate(); });
+        mult.append(check, document.createTextNode("×5"));
+        const effectiveText = document.createElement("span");
+        effectiveText.className = "gift-extra";
+        effectiveText.textContent = `実効値 ${effective(item).toLocaleString()} pt`;
+        if (used[index]) effectiveText.textContent += ` ・使用 ${used[index]}個`;
+        card.append(name, countLabel, remove, valueLabel, mult, effectiveText);
+        list.append(card);
+      });
+    }
+    function solve(target) {
+      const order = items.map((item, index) => ({ index, value: effective(item), max: item.max }))
+        .sort((a, b) => a.value - b.value || a.index - b.index);
+      const remaining = Array(order.length + 1).fill(0);
+      for (let i = order.length - 1; i >= 0; i--) remaining[i] = remaining[i + 1] + order[i].value * order[i].max;
+      const counts = Array(items.length).fill(0);
+      let best = null, bestScore = null, nodes = 0, truncated = false;
+      function visit(pos, rem) {
+        if (++nodes > 1000000) { truncated = true; return; }
+        if (rem === 0) {
+          const score = order.map(({ index }) => counts[index]);
+          const total = counts.reduce((sum, n) => sum + n, 0);
+          if (!best || score.some((n, i) => n !== bestScore[i] && n > bestScore[i] && score.slice(0, i).every((x, j) => x === bestScore[j]))) {
+            best = [...counts]; bestScore = score; best.total = total;
+          }
+          return;
+        }
+        if (pos >= order.length || rem < 0 || rem > remaining[pos]) return;
+        const gift = order[pos];
+        const max = Math.min(gift.max, Math.floor(rem / gift.value));
+        for (let n = max; n >= 0; n--) {
+          counts[gift.index] = n;
+          visit(pos + 1, rem - n * gift.value);
+          if (nodes > 1000000) break;
+        }
+        counts[gift.index] = 0;
+      }
+      visit(0, target);
+      return { best, truncated };
+    }
+    function resultText() {
+      if (!lastResult?.used) return "ぴったりの組み合わせはまだ見つかっていません。";
+      const lines = items.flatMap((item, index) => lastResult.used[index] > 0
+        ? [`${item.name}${item.mult5 ? " (×5)" : ""} ×${lastResult.used[index]} = ${(effective(item) * lastResult.used[index]).toLocaleString()} pt`]
+        : []);
+      return [`目標 ${lastResult.target.toLocaleString()} pt / 合計 ${lastResult.target.toLocaleString()} pt / ${lastResult.count}個`, ...lines].join("\n");
+    }
+    function calculate() {
+      const target = num($("target").value, 1);
+      $("target").value = target;
+      const solution = solve(target);
+      if (!solution.best) {
+        lastResult = { used: null, target, count: 0 };
+        $("resultTitle").textContent = "ぴったりの組み合わせが見つかりません";
+        $("resultBody").textContent = solution.truncated ? "候補が多いため探索を中断しました。ギフトを減らすか、所持数を見直してください。" : "所持数、ギフトの値、目標値を確認してください。";
+        $("resultBody").className = "empty";
+      } else {
+        const used = solution.best;
+        const count = used.reduce((sum, n) => sum + n, 0);
+        lastResult = { used, target, count };
+        $("resultTitle").textContent = `ぴったり一致！ ${target.toLocaleString()} pt`;
+        $("resultBody").replaceChildren();
+        const summary = document.createElement("p");
+        summary.textContent = `使用するギフト：${count}個${solution.truncated ? "（候補が多いため、探索を一部省略しました）" : ""}`;
+        const lines = document.createElement("ul");
+        lines.id = "resultLines";
+        used.forEach((n, i) => {
+          if (!n) return;
+          const li = document.createElement("li");
+          li.textContent = `${items[i].name}${items[i].mult5 ? "（×5）" : ""} ×${n} = ${(effective(items[i]) * n).toLocaleString()} pt`;
+          lines.append(li);
+        });
+        $("resultBody").append(summary, lines);
+        $("resultBody").className = "";
+      }
+      render(lastResult.used || []);
+      save();
+    }
+    function importText(raw) {
+      const parsed = [];
+      for (const line of raw.split(/\r?\n/).map(x => x.trim()).filter(Boolean)) {
+        const mult5 = /(x5|×5|\*5|コイン|星粒)/i.test(line);
+        const cleaned = line.replace(/(x5|×5|\*5|コイン|星粒)/gi, " ");
+        const fields = cleaned.split(/[,、\t|]/).map(s => s.trim()).filter(Boolean);
+        const numbers = [...cleaned.matchAll(/x?\s*(\d+)/gi)].map(match => Number(match[1]));
+        if (numbers.length >= 2) {
+          parsed.push({ name: fields[0]?.replace(/x?\s*\d+.*/, "").trim() || `ギフト${parsed.length + 1}`, base: numbers[0], mult5, max: numbers.at(-1) });
+        }
+      }
+      if (!parsed.length) { notify("読み取れる行がありません。形式を確認してください"); return; }
+      items = parsed.map(cleanItem);
+      calculate();
+      notify(`${parsed.length}件のギフトを反映しました`);
+    }
+    $("calculate").addEventListener("click", calculate);
+    $("target").addEventListener("change", calculate);
+    $("add").addEventListener("click", () => { items.push({ name: "新しいギフト", base: 10, mult5: false, max: 0 }); calculate(); });
+    $("reset").addEventListener("click", () => { items = SAMPLE.map(item => ({ ...item })); $("target").value = 3000; calculate(); notify("サンプルに戻しました"); });
+    $("copyResult").addEventListener("click", async () => {
+      const text = resultText();
+      try {
+        if (navigator.share) await navigator.share({ title: "キラ値ギフト計算結果", text });
+        else { await navigator.clipboard.writeText(text); notify("結果をコピーしました"); }
+      } catch (error) {
+        if (error.name !== "AbortError") notify("共有できませんでした。結果を選択してコピーしてください");
+      }
+    });
+    $("shareBtn").addEventListener("click", async () => {
+      try {
+        if (navigator.share) await navigator.share({ title: document.title, url: location.href });
+        else { await navigator.clipboard.writeText(location.href); notify("ツールのリンクをコピーしました"); }
+      } catch (error) {
+        if (error.name !== "AbortError") notify("リンクをコピーできませんでした");
+      }
+    });
+    $("importText").addEventListener("click", () => importText($("bulk").value));
+    $("importJson").addEventListener("click", () => {
+      try {
+        const data = JSON.parse($("bulk").value);
+        if (!Array.isArray(data)) throw new Error("配列ではありません");
+        items = data.map(cleanItem); calculate(); notify("JSONを読み込みました");
+      } catch { notify("JSON配列を確認してください"); }
+    });
+    $("exportJson").addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(JSON.stringify(items, null, 2)); notify("ギフト一覧JSONをコピーしました"); }
+      catch { $("bulk").value = JSON.stringify(items, null, 2); $("bulk").focus(); $("bulk").select(); notify("JSONを表示しました。選択してコピーしてください"); }
+    });
+    $("imageFile").addEventListener("change", async event => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      if (!window.Tesseract) { $("ocrStatus").textContent = "画像読み取りライブラリを読み込めません。テキスト入力をご利用ください。"; return; }
+      $("ocrStatus").textContent = "画像を読み取り中です。初回は少し時間がかかります。";
+      try {
+        const result = await Tesseract.recognize(file, "jpn+eng");
+        $("bulk").value = result.data.text.trim();
+        $("ocrStatus").textContent = "読み取り完了。内容を確認して「テキストを反映」を押してください。";
+      } catch (error) {
+        $("ocrStatus").textContent = `読み取りに失敗しました: ${error.message || "通信状況を確認してください"}`;
+      }
+    });
+    try {
+      const saved = JSON.parse(localStorage.getItem(KEY) || "null");
+      if (saved && Array.isArray(saved.items)) {
+        items = saved.items.map(cleanItem);
+        $("target").value = num(saved.target, 3000);
+      }
+    } catch { /* 破損した保存データは初期値で起動 */ }
+    render();
+    calculate();
+  </script>
+</body>
+</html>
