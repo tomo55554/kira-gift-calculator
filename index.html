@@ -83,6 +83,9 @@
     .result { margin-top: .75rem; padding: 1rem; border: 1px solid #40516d; border-radius: .8rem; background: #0b1120; }
     .result-title { color: var(--gold); font-weight: 800; font-size: 1.15rem; }
     #resultLines { padding-left: 1.2rem; line-height: 1.9; }
+    #alternatives { margin-top: .8rem; }
+    #alternatives ul { padding-left: 1.2rem; line-height: 1.8; }
+    canvas { display: block; width: 100%; max-height: 320px; border-radius: .6rem; background: #0b1120; }
     .empty { color: var(--muted); }
     details { border-top: 1px solid #334155; padding-top: .8rem; }
     summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 750; }
@@ -145,6 +148,10 @@
       <div class="actions">
         <button id="copyResult" type="button">結果をコピー・共有</button>
       </div>
+      <details id="alternatives" hidden>
+        <summary>ほかの組み合わせ候補</summary>
+        <ul id="alternativeList"></ul>
+      </details>
     </section>
 
     <section class="panel">
@@ -156,6 +163,13 @@
             <input id="imageFile" type="file" accept="image/*">
           </label>
           <div id="ocrStatus" class="status" role="status"></div>
+          <div id="heatmapWrap" hidden>
+            <div class="actions">
+              <span id="yellowRatio" class="hint">黄色の検出率: 0.0%</span>
+              <button id="heatmapToggle" type="button">強調表示を切り替え</button>
+            </div>
+            <canvas id="heatmap" aria-label="黄色い部分のヒートマップ"></canvas>
+          </div>
           <label>テキストまたはギフトJSON
             <textarea id="bulk" placeholder="桃色ハート, 5, 1&#10;星の灯り, 25, x5, 13&#10;JSON配列も読み込めます"></textarea>
           </label>
@@ -185,6 +199,7 @@
     ];
     let items = SAMPLE.map(item => ({ ...item }));
     let lastResult = null;
+    let heatmapHighlightOnly = false;
     let toastTimer;
     const $ = id => document.getElementById(id);
     const num = (value, min = 0) => Math.max(min, Math.floor(Number(value) || 0));
@@ -258,15 +273,12 @@
       const remaining = Array(order.length + 1).fill(0);
       for (let i = order.length - 1; i >= 0; i--) remaining[i] = remaining[i + 1] + order[i].value * order[i].max;
       const counts = Array(items.length).fill(0);
-      let best = null, bestScore = null, nodes = 0, truncated = false;
+      const solutions = [];
+      let nodes = 0, truncated = false;
       function visit(pos, rem) {
-        if (++nodes > 1000000) { truncated = true; return; }
+        if (++nodes > 1000000 || solutions.length >= 301) { truncated = true; return; }
         if (rem === 0) {
-          const score = order.map(({ index }) => counts[index]);
-          const total = counts.reduce((sum, n) => sum + n, 0);
-          if (!best || score.some((n, i) => n !== bestScore[i] && n > bestScore[i] && score.slice(0, i).every((x, j) => x === bestScore[j]))) {
-            best = [...counts]; bestScore = score; best.total = total;
-          }
+          solutions.push([...counts]);
           return;
         }
         if (pos >= order.length || rem < 0 || rem > remaining[pos]) return;
@@ -275,12 +287,21 @@
         for (let n = max; n >= 0; n--) {
           counts[gift.index] = n;
           visit(pos + 1, rem - n * gift.value);
-          if (nodes > 1000000) break;
+          if (nodes > 1000000 || solutions.length >= 301) break;
         }
         counts[gift.index] = 0;
       }
       visit(0, target);
-      return { best, truncated };
+      const groups = [...new Set(order.map(gift => gift.value))];
+      const score = solution => groups.map(value => order
+        .filter(gift => gift.value === value)
+        .reduce((sum, gift) => sum + solution[gift.index], 0));
+      solutions.sort((a, b) => {
+        const sa = score(a), sb = score(b);
+        for (let i = 0; i < sa.length; i++) if (sa[i] !== sb[i]) return sb[i] - sa[i];
+        return b.reduce((sum, n) => sum + n, 0) - a.reduce((sum, n) => sum + n, 0);
+      });
+      return { best: solutions[0] || null, alternatives: solutions.slice(1, 6), truncated };
     }
     function resultText() {
       if (!lastResult?.used) return "ぴったりの組み合わせはまだ見つかっていません。";
@@ -317,6 +338,19 @@
         $("resultBody").append(summary, lines);
         $("resultBody").className = "";
       }
+      const alternatives = $("alternatives");
+      const alternativeList = $("alternativeList");
+      alternativeList.replaceChildren();
+      if (solution.alternatives.length) {
+        alternatives.hidden = false;
+        solution.alternatives.forEach((combination, index) => {
+          const li = document.createElement("li");
+          const parts = items.flatMap((item, i) => combination[i] ? [`${item.name} ×${combination[i]}`] : []);
+          const count = combination.reduce((sum, n) => sum + n, 0);
+          li.textContent = `候補 ${index + 2}: ${parts.join(" / ")}（${count}個）`;
+          alternativeList.append(li);
+        });
+      } else alternatives.hidden = true;
       render(lastResult.used || []);
       save();
     }
@@ -349,6 +383,40 @@
         if (error.name !== "AbortError") notify("共有できませんでした。結果を選択してコピーしてください");
       }
     });
+    async function drawHeatmap(file) {
+      const bitmap = await createImageBitmap(file);
+      const canvas = $("heatmap"), ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const width = 480;
+      const height = Math.max(160, Math.min(340, Math.round(width * bitmap.height / bitmap.width)));
+      canvas.width = width; canvas.height = height;
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      const image = ctx.getImageData(0, 0, width, height);
+      let yellow = 0;
+      for (let i = 0; i < image.data.length; i += 4) {
+        const r = image.data[i], g = image.data[i + 1], b = image.data[i + 2];
+        if (r > 175 && g > 140 && b < 115 && r - b > 75) {
+          yellow++;
+          image.data[i] = 250; image.data[i + 1] = 204; image.data[i + 2] = 21;
+        } else if (heatmapHighlightOnly) {
+          image.data[i] = Math.round(r * .22);
+          image.data[i + 1] = Math.round(g * .22);
+          image.data[i + 2] = Math.round(b * .22);
+        } else {
+          image.data[i] = Math.round(r * .72);
+          image.data[i + 1] = Math.round(g * .72);
+          image.data[i + 2] = Math.round(b * .72);
+        }
+      }
+      ctx.putImageData(image, 0, 0);
+      $("yellowRatio").textContent = `黄色の検出率: ${(yellow / (width * height) * 100).toFixed(1)}%`;
+      $("heatmapWrap").hidden = false;
+      bitmap.close();
+    }
+    $("heatmapToggle").addEventListener("click", () => {
+      heatmapHighlightOnly = !heatmapHighlightOnly;
+      const file = $("imageFile").files?.[0];
+      if (file) drawHeatmap(file).catch(error => { $("ocrStatus").textContent = `ヒートマップエラー: ${error.message}`; });
+    });
     $("shareBtn").addEventListener("click", async () => {
       try {
         if (navigator.share) await navigator.share({ title: document.title, url: location.href });
@@ -374,6 +442,8 @@
       if (!file) return;
       if (!window.Tesseract) { $("ocrStatus").textContent = "画像読み取りライブラリを読み込めません。テキスト入力をご利用ください。"; return; }
       $("ocrStatus").textContent = "画像を読み取り中です。初回は少し時間がかかります。";
+      try { await drawHeatmap(file); }
+      catch (error) { $("ocrStatus").textContent = `ヒートマップを表示できませんでした: ${error.message}`; }
       try {
         const result = await Tesseract.recognize(file, "jpn+eng");
         $("bulk").value = result.data.text.trim();
